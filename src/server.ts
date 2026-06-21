@@ -17,6 +17,7 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 
 let httpServer: Server | undefined;
+let mongoConnection: Promise<typeof mongoose> | undefined;
 
 // Behind reverse proxies (Vercel, nginx, etc.) — disable with TRUST_PROXY=false
 if (process.env.TRUST_PROXY === '0' || process.env.TRUST_PROXY === 'false') {
@@ -55,14 +56,17 @@ app.use(cors(getCorsOptions()));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Health check endpoint
-app.get('/health', (_req: Request, res: Response) => {
+const healthHandler = (_req: Request, res: Response) => {
   res.status(200).json({ 
     status: 'ok', 
     message: 'Members API is running',
     timestamp: new Date().toISOString()
   });
-});
+};
+
+// Health check endpoints
+app.get('/health', healthHandler);
+app.get('/api/health', healthHandler);
 
 // Database health check endpoint
 app.get('/health/db', async (_req: Request, res: Response) => {
@@ -113,17 +117,29 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   });
 });
 
+export const connectToDatabase = async (): Promise<typeof mongoose> => {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose;
+  }
+
+  if (!mongoConnection) {
+    const mongodbUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/members';
+
+    mongoConnection = mongoose.connect(mongodbUri, {
+      serverSelectionTimeoutMS: 10_000,
+      maxPoolSize: 10,
+    });
+  }
+
+  return mongoConnection;
+};
+
 // Connect to MongoDB and start server
 const startServer = async () => {
   try {
     assertProductionConfig();
 
-    const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/members';
-    
-    await mongoose.connect(MONGODB_URI, {
-      serverSelectionTimeoutMS: 10_000,
-      maxPoolSize: 10,
-    });
+    await connectToDatabase();
     console.log('✅ Connected to MongoDB');
 
     httpServer = app.listen(PORT, () => {
@@ -157,7 +173,7 @@ process.on('SIGINT', () => {
   void shutdown('SIGINT');
 });
 
-if (process.env.NODE_ENV !== 'test') {
+if (process.env.NODE_ENV !== 'test' && require.main === module) {
   startServer();
 }
 

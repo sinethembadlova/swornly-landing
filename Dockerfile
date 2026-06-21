@@ -9,6 +9,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY tsconfig.json ./
 COPY src ./src
+COPY api ./api
 RUN npm run build
 
 FROM node:20-alpine AS runner
@@ -19,4 +20,4 @@ RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 EXPOSE 3001
 USER node
-CMD ["node", "dist/server.js"]
+CMD ["node", "dist/src/server.js"]
